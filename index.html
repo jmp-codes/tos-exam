@@ -682,7 +682,7 @@ td.acts{white-space:nowrap}.ib{border:1px solid var(--line);background:var(--sur
   <aside class="lib" aria-label="Saved tables">
     <div class="lib-head"><h2>Your TOS</h2><button class="btn sm" id="btnNew" type="button">+ New</button></div>
     <div style="padding:0 10px 8px"><input type="search" id="tosSearch" placeholder="Search TOS…" aria-label="Search TOS" style="width:100%;border:1px solid var(--line-strong);background:var(--surface);border-radius:var(--r);padding:6px 8px"></div>
-    <ul class="lib-list" id="libList"></ul>
+    <ul class="lib-list" id="libList"></ul><details class="arch" id="tosArch" hidden><summary>Archived (<span id="tosArchN">0</span>)</summary><ul class="lib-list" id="tosArchList"></ul></details>
     <div class="lib-foot">
       <button class="btn sm" id="btnExportAll" type="button" title="All saved TOS in one Word file, one per page">Export all to one .docx</button>
       <button class="btn sm ghost" id="btnBackup" type="button">Backup (.json)</button>
@@ -820,6 +820,8 @@ function normalize(d){
   n.topics = (d.topics||[]).map(t=>({title:t.title||"", subtopics:t.subtopics||[], outcomes:t.outcomes||[], hours:+t.hours||0}));
   if(!n.topics.length) n.topics=[{title:"",subtopics:[],outcomes:[],hours:0}];
   n.levels = (d.levels && d.levels.length===3) ? d.levels.map(Number) : [...(PRESETS[n.type]||PRESETS.major)];
+  // a Major/Minor TOS always uses its own split (editing a level makes it Custom); fixes TOS made from a minor syllabus with the major split
+  if(PRESETS[n.type] && !PRESETS[n.type].every((x,j)=>x===n.levels[j])){ n.levels=[...PRESETS[n.type]]; n.overrides={}; n._fixedSplit=true; }
   return n;
 }
 const cur = () => lib.find(d=>d.id===currentId);
@@ -1275,7 +1277,7 @@ document.addEventListener("click", async e=>{
   if(b.id==="btnBackup"){ backup(); return; }
   if(b.id==="btnRestore"||act==="restore"){ $("#fileRestore").click(); return; }
   if(!d) return;
-  if(act==="dup"){ const n=normalize(JSON.parse(JSON.stringify(d))); n.id=uid(); n.subject=(d.subject||"Untitled")+" (copy)"; n.order=lib.length; lib.push(n); currentId=n.id; persist(n); renderAll(); toast("Duplicated"); return; }
+  if(act==="dup"){ const n=normalize(JSON.parse(JSON.stringify(d))); n.id=uid(); n.archived=false; delete n.archivedAt; n.subject=(d.subject||"Untitled")+" (copy)"; n.order=lib.length; lib.push(n); currentId=n.id; persist(n); renderAll(); toast("Duplicated"); return; }
   if(act==="del"){
     if(!b.classList.contains("armed")){ b.classList.add("armed"); b.textContent="Confirm delete"; setTimeout(()=>{ if(b.isConnected){b.classList.remove("armed"); b.textContent="Delete";} },4000); return; }
     const name=d.subject||"Untitled"; await removeDoc(d.id); currentId=lib[0]?.id||null; renderAll(); toast(`Deleted “${name}”`); return;
@@ -4945,8 +4947,8 @@ document.addEventListener("click",async e=>{
     case "splitLead": { if(sylSplitLeadIn(d,ri)){ d._sel=d.rows[ri].id; sylPersist(d); redo(); toast("Added as its own lesson in Week 1."); } return; }
     case "recalcHrs": { const k=sylRecalcHours(d,true); sylPersist(d); redo(); toast(k?`Hours updated for ${k} lesson${k===1?"":"s"} (${sylPerWeek(d)} hrs per week, ${d.subjType==="minor"?"Minor":"Major"}).`:"No lesson has weeks to calculate from."); return; }
     case "dup": { const n=sylNormalize(deepCopy(d)); n.id=uid(); n.archived=false; delete n.archivedAt; n.title=(d.title||"Untitled")+" (copy)"; n.order=sylLib.length; sylLib.push(n); sylId=n.id; sylPersist(n); renderSyl(); toast("Duplicated"); return; }
-    case "archive": { d.archived=true; d.archivedAt=Date.now(); sylPersist(d); const nx=sylLib.find(x=>!x.archived); sylId=nx?nx.id:null; sylCache(); renderSyl(); toast(`Archived “${d.title||"Untitled"}”. Find it under Archived in the list. It can be restored any time.`); return; }
-    case "unarchive": { d.archived=false; delete d.archivedAt; sylPersist(d); renderSyl(); toast(`Restored “${d.title||"Untitled"}”.`); return; }
+    case "archive": { d.archived=true; d.archivedAt=Date.now(); sylPersist(d); const linked=lib.filter(x=>x.syl&&x.syl.id===d.id&&!x.archived); linked.forEach(x=>tosArchive(x,true)); if(linked.length){ if(cur()&&cur().archived){ const nx=lib.find(x=>!x.archived); currentId=nx?nx.id:currentId; } cacheLocal(); renderLib(); } const nx=sylLib.find(x=>!x.archived); sylId=nx?nx.id:null; sylCache(); renderSyl(); toast(`Archived “${d.title||"Untitled"}”${linked.length?` and its ${linked.length} TOS`:""}. Find it under Archived in the list. It can be restored any time.`); return; }
+    case "unarchive": { d.archived=false; delete d.archivedAt; sylPersist(d); const linked=lib.filter(x=>x.syl&&x.syl.id===d.id&&x.archived); linked.forEach(x=>tosArchive(x,false)); if(linked.length) renderLib(); renderSyl(); toast(`Restored “${d.title||"Untitled"}”${linked.length?` and its ${linked.length} TOS`:""}.`); return; }
     case "del": { if(!b.classList.contains("armed")){ b.classList.add("armed"); b.textContent="Confirm delete"; setTimeout(()=>{ if(b.isConnected){ b.classList.remove("armed"); b.textContent="Delete"; } },4000); return; }
       const name=d.title||"Untitled"; await sylRemove(d.id); sylId=(sylLib.find(x=>!x.archived)||sylLib[0])?.id||null; renderSyl(); toast(`Deleted “${name}”`); return; }
     case "logo": document.getElementById("sylFileLogo")?.click(); return;
@@ -5010,7 +5012,7 @@ function sylTosTopics(d,which){
 }
 function sylToTos(d,which,toExam){
   if(which!=="all"){ const have=lib.find(x=>x.syl&&x.syl.id===d.id&&x.syl.which===which);
-    if(have){ currentId=have.id; cacheLocal(); setAppMode("tos"); if(toExam){ qView="exam"; tosSetTab(5); } else renderAll();
+    if(have){ if(have.archived) tosArchive(have,false); currentId=have.id; cacheLocal(); setAppMode("tos"); if(toExam){ qView="exam"; tosSetTab(5); } else renderAll();
       toast(`Opened your ${which==="midterm"?"Midterm":"Final"} TOS for this course. To start over, delete it first.`); return; } }
   const exams=d.rows.map((r,i)=>r.type==="exam"?i:-1).filter(i=>i>=0);
   const cut=exams.length?exams[0]:d.rows.length;
@@ -5019,7 +5021,7 @@ function sylToTos(d,which,toExam){
   const n=normalize(Object.assign(newDoc(),{
     subject:titleCase(d.title), term:which==="midterm"?"Midterm":"Final", semester:d.semester, ay:d.ay, program:d.program, college:d.college, campus:d.campus,
     logo:d.logo||undefined,
-    type:d.subjType==="minor"?"minor":"major", topics:rows}));
+    type:d.subjType==="minor"?"minor":"major", levels:[...PRESETS[d.subjType==="minor"?"minor":"major"]], topics:rows}));
   n.id=uid(); n.sigs.prepared.name=sylSettings().sigs.prepared.name; n.sigs.reviewed.name=sylSettings().sigs.reviewed.name;
   n.syl={id:d.id,which}; n.sylRows=T.rowIds;
   n.order=lib.length; lib.push(n); currentId=n.id; persist(n);
@@ -5733,7 +5735,8 @@ const LV_NAME=["Remembering / Understanding","Applying / Analyzing","Synthesizin
 const LV_COL=["#2c4a8f","#5b86d6","#9bb4ea"];
 const ICON_DOC='<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 12h6M9 16h6"/></svg>';
 
-function tosChipsInner(d){
+function tosChipsInner(d){ return (d.archived?`<span class="hchip arc">Archived</span>`:"")+tosChipsInner0(d); }
+function tosChipsInner0(d){
   const sem={"1st":"1st Semester","2nd":"2nd Semester",Summer:"Summer"}[d.semester]||d.semester;
   const c=(v)=>v?`<span class="hchip">${esc(v)}</span>`:"";
   return c(typeLabel(d)+" subject")+c(d.term)+c(sem)+c(d.ay)+c(d.campus?d.campus+" Campus":"")+c(d.program);
@@ -5742,7 +5745,7 @@ function tosHeadHTML(d){
   return `<div class="shead"><div class="hic">${ICON_DOC}</div>
     <div class="hmain"><h1 id="tosTitle">${esc(d.subject||"Untitled subject")}</h1><div class="hchips" id="tosChips">${tosChipsInner(d)}</div></div>
     <div class="hact"><div class="menuwrap"><button class="btn" type="button" data-sa="menu" aria-haspopup="true" aria-expanded="false">Actions ▾</button>
-      <div class="menu" hidden><button type="button" data-act="dup">Duplicate</button><button type="button" data-open-lh>Edit letterhead</button><button type="button" class="danger" data-act="del" id="btnDel">Delete</button></div></div>
+      <div class="menu" hidden><button type="button" data-act="dup">Duplicate</button>${d.archived?`<button type="button" data-act="tosUnarchive">Restore from archive</button>`:`<button type="button" data-act="tosArchive">Archive</button>`}<button type="button" data-open-lh>Edit letterhead</button><button type="button" class="danger" data-act="del" id="btnDel">Delete</button></div></div>
       <button class="btn" type="button" data-tt="3">Preview table</button>
       <button class="btn primary" type="button" data-act="export">Export Word (.docx)</button></div></div>`;
 }
@@ -5969,10 +5972,14 @@ const __rt=renderTable; renderTable=function(){ __rt(); tosBits(); };
 renderWork=tosRenderWork;
 const __rl=renderLib; renderLib=function(){
   const q=((document.getElementById("tosSearch")||{}).value||"").trim().toLowerCase();
-  if(!q){ __rl(); return; }
-  const ul=$("#libList"); const L=lib.filter(d=>((d.subject||"")+" "+d.term+" "+d.ay).toLowerCase().includes(q));
-  ul.innerHTML=L.length?L.map(d=>`<li><button class="lib-item" type="button" data-id="${d.id}" aria-current="${d.id===currentId}"><span class="n">${esc(d.subject||"Untitled subject")}</span><span class="m"><span class="tag ${d.type}">${typeLabel(d)}</span>${esc(d.term)} · ${esc(d.semester==="Summer"?"Summer":d.semester+" Sem")} · ${esc(d.ay)}</span></button></li>`).join(""):`<li class="hint" style="padding:6px 10px">No match.</li>`;
+  const match=d=>!q||((d.subject||"")+" "+d.term+" "+d.ay).toLowerCase().includes(q);
+  const item=d=>`<li><button class="lib-item" type="button" data-id="${d.id}" aria-current="${d.id===currentId}"><span class="n">${esc(d.subject||"Untitled subject")}</span><span class="m">${d.archived?`<span class="tag arc">Archived</span>`:""}<span class="tag ${d.type}">${typeLabel(d)}</span>${esc(d.term)} · ${esc(d.semester==="Summer"?"Summer":d.semester+" Sem")} · ${esc(d.ay)}</span></button></li>`;
+  const ul=$("#libList"); const act=lib.filter(d=>!d.archived&&match(d)), arc=lib.filter(d=>d.archived&&match(d));
+  ul.innerHTML=act.length?act.map(item).join(""):`<li class="hint" style="padding:6px 10px">${q?"No match.":lib.length?"No active TOS. Restore one from the archive below, or start a new one.":"No saved TOS yet."}</li>`;
+  const box=document.getElementById("tosArch"), al=document.getElementById("tosArchList"), an=document.getElementById("tosArchN");
+  if(box&&al){ const all=lib.filter(d=>d.archived); box.hidden=!all.length; an.textContent=all.length; al.innerHTML=arc.map(item).join("")||`<li class="hint" style="padding:6px 10px">No match.</li>`; if(q&&arc.length) box.open=true; if(cur()&&cur().archived) box.open=true; }
 };
+function tosArchive(d,on){ if(on){ d.archived=true; d.archivedAt=Date.now(); } else { d.archived=false; delete d.archivedAt; } persist(d); }
 document.addEventListener("input",e=>{ if(e.target.id==="tosSearch") renderLib(); });
 document.addEventListener("click",e=>{
   const b=e.target.closest("button"); if(!b) return;
@@ -5989,6 +5996,9 @@ document.addEventListener("click",e=>{
   if(b.dataset.act==="recompute"){ renderTable(); toast("Table recomputed."); return; }
   if(b.dataset.tt){ tosSetTab(b.dataset.tt); return; }
   if(b.dataset.ttAll){ if(lib.length) exportDocx(lib,"TOS - all subjects.docx"); return; }
+  if(b.dataset.act==="tosArchive"||b.dataset.act==="tosUnarchive"){ const d=cur(); if(!d) return; const on=b.dataset.act==="tosArchive"; tosArchive(d,on);
+    if(on){ const nx=lib.find(x=>!x.archived); currentId=nx?nx.id:d.id; cacheLocal(); renderAll(); toast(`Archived “${d.subject||"Untitled"}”. Find it under Archived in the list. It can be restored anytime.`); }
+    else { renderAll(); toast(`Restored “${d.subject||"Untitled"}” from the archive.`); } return; }
   if(b.dataset.act==="openSyl"){ if(typeof sylLib!=="undefined"&&sylLib.find(x=>x.id===b.dataset.sid)){ sylId=b.dataset.sid; sylCache(); setAppMode("syllabus"); } return; }
   if(b.dataset.act==="loadSyl"){
     const d=cur(); const s=(typeof sylLib!=="undefined"?sylLib:[]).find(x=>x.id===b.dataset.sid); if(!d||!s) return; const which=b.dataset.w;
