@@ -791,11 +791,17 @@ input.hin{width:52px;padding:6px 4px;border:1px solid var(--line-strong);border-
 .exsub button,.otabs{border-radius:12px}
 .exsub button[aria-selected="true"]{background:var(--navy);border-color:var(--navy);color:#fff;box-shadow:none}.exsub button[aria-selected="true"] small{color:rgba(255,255,255,.8)}
 .sheet-title .s{font-family:"Times New Roman",Times,serif}
+.tosmain{container-type:inline-size}
+.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+@container (min-width:1200px){.kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@container (max-width:470px){.kpis{grid-template-columns:minmax(0,1fr)}}
+.kpi b{font-size:clamp(18px,2.1cqi,22px)}
+.kpi .issues{white-space:nowrap;justify-self:start}
+.kpi.k3 b{font-size:clamp(17px,1.8cqi,22px)}
 .shell,#sylShell{grid-template-columns:290px minmax(0,1fr)}
 @media (max-width:1150px){.shell,#sylShell{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:700px){.topbar-in{flex-wrap:nowrap}.topbar .status{padding:8px;margin-left:auto}.topbar .status span{display:none}.brand{min-width:0;margin-right:0}.brand b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 
-.kpis{grid-template-columns:repeat(auto-fit,minmax(205px,1fr))}
 .kpi{min-height:84px;padding:12px 14px}.kpi::before{width:34px;height:34px;background-size:30px}.kpi{grid-template-columns:36px minmax(0,1fr)}
 .kpi b{font-size:22px;white-space:nowrap}
 .shell,#sylShell{grid-template-columns:272px minmax(0,1fr)}
