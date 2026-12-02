@@ -202,7 +202,7 @@ button.chip{cursor:pointer;font:inherit;font-size:12.5px}
 .qhead{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
 .qn{font-family:var(--mono);font-weight:500;font-size:15px;min-width:2ch}
 .pill{font-size:11px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--sunk);color:var(--muted)}
-.pill.st-match{background:var(--ok-soft);color:var(--ok)} .pill.st-miss{background:var(--bad-soft);color:var(--bad)} .pill.st-unclear{background:var(--warn-soft);color:var(--warn)}
+.pill.st-match{background:var(--ok-soft);color:var(--ok)} .pill.via{background:transparent;color:var(--ok);border:1px dashed var(--ok)} .qcard.via{border-left-style:dashed} .pill.st-miss{background:var(--bad-soft);color:var(--bad)} .pill.st-unclear{background:var(--warn-soft);color:var(--warn)}
 .qmeta{font-size:12.5px;color:var(--muted)}
 .qstem{margin:0;max-width:90ch}
 .qch{margin:4px 0 0;padding-left:22px;max-width:90ch}
@@ -3787,10 +3787,12 @@ function renderQuestions(){
     area.innerHTML=`<div class="chips">${aiLine}</div><div class="empty" style="padding:24px 8px"><h3>No questions yet</h3><p>Add the exam’s questions to check each one’s Bloom’s level against the TOS${c.totalCells?` (items 1–${c.totalCells})`:""}.</p></div>`;
     return;
   }
-  const det=[0,0,0]; let match=0, miss=0, unclear=0, unplanned=0;
-  const rows=qs.map(q=>{ const p=map[q.n], e=effLevel(q); let st;
-    if(!p) { st="unplanned"; unplanned++; } else if(!e){ st="unclear"; unclear++; } else if(e.col===p.j){ st="match"; match++; } else { st="miss"; miss++; }
-    if(e) det[e.col]++; return {q,p,e,st,t:qTypeOf(q)}; });
+  const det=[0,0,0]; let match=0, miss=0, unclear=0, unplanned=0, viaN=0;
+  const rows=qs.map(q=>{ const p=map[q.n], e=effLevel(q); let st, via=false;
+    if(!p) { st="unplanned"; unplanned++; } else if(!e){ st="unclear"; unclear++; } else if(e.col===p.j){ st="match"; match++; }
+    else if(e.also && COL_OF[e.also.level]===p.j){ st="match"; via=true; match++; viaN++; }   // the planned level is what the question also involves
+    else { st="miss"; miss++; }
+    if(e) det[via?p.j:e.col]++; return {q,p,e,st,via,t:qTypeOf(q)}; });
   const tcount={}; rows.forEach(r=>tcount[r.t.type]=(tcount[r.t.type]||0)+1);
   const planned=c.colSums;
   const filters=[["all","All",qs.length],["miss","Mismatched",miss],["unclear","Unclear",unclear],["match","Matching",match]].concat(unplanned?[["unplanned","Not in TOS",unplanned]]:[]);
@@ -3798,7 +3800,7 @@ function renderQuestions(){
   const shown=rows.filter(r=>(qFilter==="all"||r.st===qFilter)&&(qTypeFilter==="all"||r.t.type===qTypeFilter));
   area.innerHTML=`
     <div class="chips">${aiLine}
-      <span class="chip ${miss?"bad":"ok"}"><b>${match}</b>&nbsp;match · <b>${miss}</b>&nbsp;mismatched · <b>${unclear}</b>&nbsp;unclear</span>
+      <span class="chip ${miss?"bad":"ok"}"><b>${match}</b>&nbsp;match${viaN?` (${viaN} by secondary level)`:""} · <b>${miss}</b>&nbsp;mismatched · <b>${unclear}</b>&nbsp;unclear</span>
       ${rows.filter(r=>r.e&&r.e.also).length?`<span class="chip">Two levels <b>${rows.filter(r=>r.e&&r.e.also).length}</b></span>`:""}
       <span class="chip">Missing items <b>${Math.max(0,c.totalCells-qs.filter(q=>map[q.n]).length)}</b></span></div>
     <div class="chips" aria-label="Question types">${QType.ORDER.filter(t=>tcount[t]).map(t=>`<span class="chip">${QType.TYPES[t].label} <b>${tcount[t]}</b></span>`).join("")}</div>
@@ -3816,16 +3818,16 @@ function renderQuestions(){
     </div>
     <div class="qlist">${shown.map(r=>qCardHTML(d,r)).join("") || `<p class="hint">No questions in this group.</p>`}</div>`;
 }
-function qCardHTML(d,{q,p,e,st,t}){
+function qCardHTML(d,{q,p,e,st,t,via}){
   t=t||qTypeOf(q);
   const topic = p ? d.topics[p.i] : null;
   const rw = rewrites[q.id];
   const stLabel = {match:"Matches TOS", miss:"Doesn’t match TOS", unclear:"Level unclear", unplanned:"Not in TOS"}[st];
   const target = p ? p.j : (e ? e.col : 1);
-  return `<article class="qcard st-${st}" data-qid="${q.id}">
+  return `<article class="qcard st-${st}${via?" via":""}" data-qid="${q.id}">
     <div class="qhead">
       <span class="qn">${q.n}</span>
-      <span class="pill st-${st}">${stLabel}</span>
+      <span class="pill st-${st}">${stLabel}</span>${via?`<span class="pill via" title="Its main level is ${esc(e.level)}, but it also involves ${esc(e.also.level)}, which is the level the TOS plans for item ${q.n}. Counted as correct.">Matched by secondary level: ${esc(e.also.level)}</span>`:""}
       <span class="pill qtype" title="${esc(q.qtype?"Set by you or by the generator":"Detected: "+t.why)}">${t.label}</span>
       <span class="qmeta">Planned: <b>${p?COL_NAMES[p.j]:"—"}</b>${topic?` · ${esc(topic.title||"Topic "+(p.i+1))}`:""}</span>
     </div>
