@@ -4056,7 +4056,13 @@ async function exportQuestionsDocx(d){
       for(const q of pt.qs){
         if(written) body+=para(run(`${q.n}.`)+run("",{tab:1})+stemRuns(q),{ind:720,hang:720,before:120,keep:true});
         else body+=para(run(`________ ${q.n}.`)+run("",{tab:1})+stemRuns(q),{ind:1440,hang:1440,keep:!!(q.choices&&q.choices.length)||!!q.columns});
-        if(q.choices&&q.choices.length){ const id=++numId; nums.push(id); q.choices.forEach((c,k)=>{ body+=para(run(c),{style:"ListParagraph",num:id,keep:k<q.choices.length-1}); }); }
+        if(q.choices&&q.choices.length){ const id=++numId; nums.push(id);
+          // short choices go in two columns (a, b on the left; c, d on the right); long ones stay one per line
+          const two=q.choices.length>=4 && q.choices.length%2===0 && q.choices.every(c=>String(c).length<=32 && !/\n/.test(c));
+          if(two){ const half=q.choices.length/2, W=3960;
+            const cell=list=>`<w:tc><w:tcPr><w:tcW w:w="${W}" w:type="dxa"/></w:tcPr>${list.map((c,k)=>para(run(c),{style:"ListParagraph",num:id,ind:360,hang:360,keep:true})).join("")}</w:tc>`;
+            body+=`<w:tbl><w:tblPr><w:tblW w:w="${W*2}" w:type="dxa"/><w:tblInd w:w="1440" w:type="dxa"/><w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000"/></w:tblPr><w:tblGrid><w:gridCol w:w="${W}"/><w:gridCol w:w="${W}"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>${cell(q.choices.slice(0,half))}${cell(q.choices.slice(half))}</w:tr></w:tbl>`;
+          } else q.choices.forEach((c,k)=>{ body+=para(run(c),{style:"ListParagraph",num:id,keep:k<q.choices.length-1}); }); }
         if(q.columns){
           const m=Math.max(q.columns.a.length,q.columns.b.length), cell=(w,x,b)=>`<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/></w:tcPr>${para(run(x,{b}),{line:240,jc:"left"})}</w:tc>`;
           const bd='<w:tblBorders><w:top w:val="single" w:sz="4" w:color="000000"/><w:left w:val="single" w:sz="4" w:color="000000"/><w:bottom w:val="single" w:sz="4" w:color="000000"/><w:right w:val="single" w:sz="4" w:color="000000"/><w:insideH w:val="single" w:sz="4" w:color="000000"/><w:insideV w:val="single" w:sz="4" w:color="000000"/></w:tblBorders>';
